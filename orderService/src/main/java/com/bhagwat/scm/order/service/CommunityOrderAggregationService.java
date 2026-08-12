@@ -5,9 +5,11 @@ import com.bhagwat.scm.order.entity.CommunityOrderHeader;
 import com.bhagwat.scm.order.entity.CommunityOrderProductLine;
 import com.bhagwat.scm.order.repository.CommunityOrderHeaderRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CommunityOrderAggregationService {
@@ -20,6 +22,7 @@ public class CommunityOrderAggregationService {
      */
     @Transactional(readOnly = true)
     public CommunityOrderHeader getAggregatedCommunityOrder(String communityId, CalendarUnit type) {
+        log.info("Performing aggregation for communityId={}, type={}", communityId, type);
         CommunityOrderHeader header = headerRepository.findByCommunityIdAndSubscriptionCartType(communityId, type)
                 .orElseThrow(() -> new IllegalArgumentException("Community order not found"));
 

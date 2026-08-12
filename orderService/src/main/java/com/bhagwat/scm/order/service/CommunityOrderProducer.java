@@ -5,6 +5,7 @@ import com.bhagwat.scm.order.entity.CommunityOrderHeader;
 import com.bhagwat.scm.order.entity.CommunityOrderHeaderDocument;
 import com.bhagwat.scm.order.entity.CommunityOrderLineDocument;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
@@ -14,12 +15,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CommunityOrderProducer {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
     public void publishCommunityOrder(CommunityOrderHeader header) {
+        log.info("Performing publishCommunityOrder for communityId={}", header.getCommunityId());
         CommunityOrderHeaderDocument doc = mapToDocument(header);
         kafkaTemplate.send("community-orders", header.getCommunityId(), doc);
     }

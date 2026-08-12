@@ -1,0 +1,41 @@
+================================================================================
+  COMMUNITY ORDER ALLOCATION — End-to-End Event-Driven Flow
+================================================================================
+
+  AUTOMATIC FLOW (Event-Driven — No Manual Trigger):
+  ───────────────────────────────────────────────────
+
+  Step 1: CART CLOSE
+  CartService: POST /api/community-carts/{id}/allocate
+    → Builds order request with status = RELEASED
+    → Cart: CREATED → IN_PROCESS
+    → Calls orderService: POST /api/community-orders
+
+  Step 2: ORDER CREATION + KAFKA EVENT
+  OrderService creates CommunityOrderHeader (status=RELEASED)
+    → Creates product lines + customer lines
+    → Publishes to Kafka topic: "community-orders"
+
+  Step 3: ALLOCATION (Automatic)
+  AllocationService: @KafkaListener("community-orders")
+    → Extracts demand lines from event
+    → Runs parallel batch allocation engine
+    → Phase 1: non-packaging inventory (direct allocate)
+    → Phase 2: packaging inventory (repacking tasks)
+    → Records shortages for failed lines
+    → Publishes shortage events to "order-shortage-events"
+
+  Step 4: SHIPPING ORDERS
+  AllocationService creates shipping orders in sellerService
+    → POST /api/shipping-orders per product+seller
+
+  ORDER STATUS LIFECYCLE:
+  CREATED → RELEASED → ALLOCATED → PICKED → SHIPPED → DELIVERED
+
+  KAFKA TOPICS:
+  community-orders         : orderService → allocationService
+  order-shortage-events    : allocationService → downstream
+
+  MANUAL FALLBACK:
+  POST /api/community-orders/{id}/allocate (if Kafka is down)
+================================================================================

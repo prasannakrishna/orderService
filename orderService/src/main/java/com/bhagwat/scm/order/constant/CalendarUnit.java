@@ -6,6 +6,7 @@ public enum CalendarUnit {
     MONTH("M", "Month"),
     QUARTER("Q", "Quarter"),
     BIWEEKLY("B", "BiWeekly"),
+    HALF_YEARLY("H", "Half-Yearly"),
     YEAR("Y", "Year");
 
     private final String code;

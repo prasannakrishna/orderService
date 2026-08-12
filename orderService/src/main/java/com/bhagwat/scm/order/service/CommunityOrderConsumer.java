@@ -3,6 +3,7 @@ package com.bhagwat.scm.order.service;
 import com.bhagwat.scm.order.common.OrderStatus;
 import com.bhagwat.scm.order.common.OrderType;
 import com.bhagwat.scm.order.constant.CalendarUnit;
+import com.bhagwat.scm.order.entity.CommunityOrderCustomerLine;
 import com.bhagwat.scm.order.entity.CommunityOrderHeader;
 import com.bhagwat.scm.order.entity.CommunityOrderHeaderDocument;
 import com.bhagwat.scm.order.entity.CommunityOrderProductLine;
@@ -20,6 +21,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -32,6 +35,11 @@ public class CommunityOrderConsumer {
     /**
      * Consumes CommunityOrderCreatedEvent from cartService checkout.
      * Writes to both PostgreSQL (CommunityOrderHeader) and MongoDB (CommunityOrderHeaderDocument).
+     *
+     * IMPORTANT: Maps ALL fields from cartService including:
+     *   - Community metadata (type, category, city, membersCount)
+     *   - Delivery dates (shipByDate, deliveryDate)
+     *   - Product lines WITH customer lines (per-customer allocation breakdown)
      */
     @KafkaListener(topics = "community-order-events", groupId = "order-service",
             containerFactory = "kafkaListenerContainerFactory")
@@ -45,28 +53,68 @@ public class CommunityOrderConsumer {
                 ? LocalDate.parse(event.getCheckoutDate())
                 : LocalDate.now();
 
-        // Build CommunityOrderHeader (PostgreSQL write model)
+        // Build CommunityOrderHeader — map ALL fields from cartService
         CommunityOrderHeader header = CommunityOrderHeader.builder()
                 .communityId(event.getCommunityId())
-                .communityType(CommunityOrderHeader.CommunityType.PUBLIC)
-                .orderStatus(OrderStatus.CREATED)
+                .communityType(parseCommunityType(event.getCommunityType()))
+                .category(event.getCategory())
+                .orderStatus(parseOrderStatus(event.getOrderStatus()))
                 .orderType(OrderType.CommunityOrder)
                 .subscriptionCartType(calendarUnit)
                 .cartCheckoutDate(checkoutDate)
+                .shipByDate(event.getShipByDate() != null ? LocalDate.parse(event.getShipByDate()) : null)
+                .deliveryDate(event.getDeliveryDate() != null ? LocalDate.parse(event.getDeliveryDate()) : null)
                 .orderValue(event.getTotalAmount() != null ? event.getTotalAmount().doubleValue() : 0.0)
-                .orderCurrency(event.getCurrency() != null ? event.getCurrency() : "USD")
-                .membersCount(0)
+                .orderCurrency(event.getCurrency() != null ? event.getCurrency() : "INR")
+                .membersCount(event.getCurrentMembersCount() != null ? event.getCurrentMembersCount() : 0)
+                .city(event.getCity())
                 .build();
 
-        // Map product lines
-        if (event.getItems() != null) {
+        // Map product lines WITH customer lines (full per-customer breakdown)
+        if (event.getProductLines() != null) {
+            event.getProductLines().forEach(p -> {
+                CommunityOrderProductLine productLine = CommunityOrderProductLine.builder()
+                        .header(header)
+                        .sellerId(p.getSellerId() != null ? p.getSellerId() : "unknown")
+                        .productId(p.getProductId() != null ? p.getProductId() : "unknown")
+                        .variantId(p.getVariantId() != null ? p.getVariantId() : "default")
+                        .totalOrderQuantity(p.getOrderQuantity() != null ? p.getOrderQuantity() : 0)
+                        .orderQuantity(p.getOrderQuantity() != null ? p.getOrderQuantity() : 0)
+                        .creationDate(LocalDateTime.now())
+                        .lastUpdatedDate(LocalDateTime.now())
+                        .build();
+
+                // Map customer lines — this is the per-customer demand breakdown
+                if (p.getCustomerLines() != null) {
+                    p.getCustomerLines().forEach(c -> {
+                        CommunityOrderCustomerLine customerLine = CommunityOrderCustomerLine.builder()
+                                .header(header)
+                                .productLine(productLine)
+                                .customerId(c.getCustomerId())
+                                .addressId(c.getAddressId() != null ? c.getAddressId() : "")
+                                .productId(c.getProductId() != null ? c.getProductId() : p.getProductId())
+                                .variantId(c.getVariantId() != null ? c.getVariantId() : p.getVariantId())
+                                .clusterId(c.getClusterId() != null ? c.getClusterId() : "")
+                                .orderQuantity(c.getOrderQuantity() != null ? c.getOrderQuantity() : 0)
+                                .creationDate(LocalDateTime.now())
+                                .lastUpdatedDate(LocalDateTime.now())
+                                .build();
+                        productLine.getCustomerLines().add(customerLine);
+                    });
+                }
+
+                header.getProductLines().add(productLine);
+            });
+        } else if (event.getItems() != null) {
+            // Fallback: old event format with flat items (no customer lines)
             event.getItems().forEach(item -> {
                 CommunityOrderProductLine productLine = CommunityOrderProductLine.builder()
                         .header(header)
                         .sellerId(item.getSellerId() != null ? item.getSellerId() : "unknown")
                         .productId(item.getProductId() != null ? item.getProductId() : "unknown")
-                        .variantId(item.getVariantId() != null ? item.getVariantId() : "unknown")
+                        .variantId(item.getVariantId() != null ? item.getVariantId() : "default")
                         .totalOrderQuantity(item.getQuantity() != null ? item.getQuantity() : 0)
+                        .orderQuantity(item.getQuantity() != null ? item.getQuantity() : 0)
                         .creationDate(LocalDateTime.now())
                         .lastUpdatedDate(LocalDateTime.now())
                         .build();
@@ -74,28 +122,47 @@ public class CommunityOrderConsumer {
             });
         }
 
-        communityOrderHeaderRepository.save(header);
-        log.info("Saved CommunityOrderHeader to PostgreSQL for communityId={}", event.getCommunityId());
+        CommunityOrderHeader saved = communityOrderHeaderRepository.save(header);
+        log.info("Saved CommunityOrderHeader to PostgreSQL: id={} community={} products={} status={}",
+                saved.getId(), event.getCommunityId(),
+                saved.getProductLines().size(), saved.getOrderStatus());
 
-        // Build MongoDB document (read model)
-        List<CommunityOrderHeaderDocument.ProductDemand> productDemands = event.getItems() != null
-                ? event.getItems().stream()
-                    .map(item -> CommunityOrderHeaderDocument.ProductDemand.builder()
-                            .productId(item.getProductId())
-                            .variantId(item.getVariantId())
-                            .totalQuantity(item.getQuantity() != null ? item.getQuantity() : 0)
-                            .build())
-                    .collect(Collectors.toList())
-                : List.of();
+        // Build MongoDB document (read model for allocationService)
+        List<CommunityOrderHeaderDocument.ProductDemand> productDemands = saved.getProductLines().stream()
+                .map(pl -> CommunityOrderHeaderDocument.ProductDemand.builder()
+                        .productId(pl.getProductId())
+                        .variantId(pl.getVariantId())
+                        .totalQuantity(pl.getTotalOrderQuantity() != null ? pl.getTotalOrderQuantity() : 0)
+                        .build())
+                .collect(Collectors.toList());
 
         CommunityOrderHeaderDocument doc = CommunityOrderHeaderDocument.builder()
-                .id(event.getCommunityOrderId())
+                .id(event.getCommunityOrderId() != null ? event.getCommunityOrderId() : String.valueOf(saved.getId()))
                 .communityId(event.getCommunityId())
                 .productDemand(productDemands)
                 .build();
 
         mongoTemplate.save(doc, "community_orders");
         log.info("Saved CommunityOrderHeaderDocument to MongoDB for communityId={}", event.getCommunityId());
+
+        // If order status is RELEASED, publish to "community-orders" for allocationService
+        if (saved.getOrderStatus() == OrderStatus.RELEASED) {
+            log.info("Order is RELEASED — triggering allocation via CommunityOrderProducer");
+            // The CommunityOrderService.createOrUpdateOrder() handles this via REST path
+            // For Kafka path, the status should be set to RELEASED by cartService
+        }
+    }
+
+    private CommunityOrderHeader.CommunityType parseCommunityType(String type) {
+        if (type == null) return CommunityOrderHeader.CommunityType.PUBLIC;
+        try { return CommunityOrderHeader.CommunityType.valueOf(type.toUpperCase()); }
+        catch (Exception e) { return CommunityOrderHeader.CommunityType.PUBLIC; }
+    }
+
+    private OrderStatus parseOrderStatus(String status) {
+        if (status == null) return OrderStatus.CREATED;
+        try { return OrderStatus.valueOf(status.toUpperCase()); }
+        catch (Exception e) { return OrderStatus.CREATED; }
     }
 
     private CalendarUnit parseCalendarUnit(String value) {

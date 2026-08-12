@@ -4,10 +4,12 @@ import com.bhagwat.scm.order.entity.CommunityOrderHeaderDocument;
 import com.bhagwat.scm.order.entity.CommunityOrderLineDocument;
 import com.bhagwat.scm.order.repository.CommunityOrderRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CommunityOrderDocumentService {
@@ -17,6 +19,7 @@ public class CommunityOrderDocumentService {
      * Get aggregated community order by communityId
      */
     public CommunityOrderHeaderDocument getCommunityOrder(String communityId) {
+        log.info("Performing getCommunityOrder for communityId={}", communityId);
         CommunityOrderHeaderDocument header = repository.findByCommunityId(communityId);
         if (header == null) {
             return null; // or throw exception

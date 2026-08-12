@@ -8,10 +8,12 @@ import com.bhagwat.scm.order.entity.CommunityOrderHeader;
 import com.bhagwat.scm.order.entity.CommunityOrderProductLine;
 import com.bhagwat.scm.order.repository.CommunityOrderHeaderRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CommunityOrderService {
@@ -20,6 +22,7 @@ public class CommunityOrderService {
     private final CommunityOrderProducer communityOrderProducer;
 
     public CommunityOrderHeader createOrUpdateOrder(CommunityOrderRequest request) {
+        log.info("Performing createOrUpdateOrder for communityId={}", request.getCommunityId());
         // Build Header
         CommunityOrderHeader header = CommunityOrderHeader.builder()
                 .communityId(request.getCommunityId())

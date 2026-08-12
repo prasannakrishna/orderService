@@ -54,6 +54,9 @@ public enum OrderStatus {
 
         VALID_STATUSES.put(OrderType.TransportPlanOrder,
                 EnumSet.of(CREATED, RELEASED, ALLOCATED, IN_TRANSIT, DELIVERED, CANCELLED));
+
+        VALID_STATUSES.put(OrderType.RecallOrder,
+                EnumSet.of(CREATED, RELEASED, ALLOCATED, SHIPPED, IN_TRANSIT, DELIVERED, CANCELLED));
     }
 
     public static boolean isValidForType(OrderType type, OrderStatus status) {
