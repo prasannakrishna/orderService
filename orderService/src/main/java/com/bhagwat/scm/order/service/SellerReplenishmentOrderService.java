@@ -1,0 +1,87 @@
+package com.bhagwat.scm.order.service;
+
+import com.bhagwat.scm.order.common.OrderType;
+import com.bhagwat.scm.order.entity.SellerReplenishmentOrder;
+import com.bhagwat.scm.order.repository.SellerReplenishmentOrderRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class SellerReplenishmentOrderService {
+
+    /** Same physical topic sellerService's ShippingOrderConsumer already listens on for every other seller-facing order. */
+    private static final String SHIPPING_ORDERS_TOPIC = "seller.shipping-orders";
+
+    private final SellerReplenishmentOrderRepository repository;
+    private final KafkaTemplate<String, String> stringKafkaTemplate;
+    private final ObjectMapper objectMapper;
+
+    public List<SellerReplenishmentOrder> listPending() {
+        return repository.findByStatus("CREATED");
+    }
+
+    @Transactional
+    public SellerReplenishmentOrder approve(String requestId, String approvedBy) {
+        SellerReplenishmentOrder order = repository.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Seller replenishment request not found: " + requestId));
+        if (!"CREATED".equals(order.getStatus())) {
+            throw new IllegalStateException("Request " + requestId + " is not pending approval (status=" + order.getStatus() + ")");
+        }
+
+        order.setStatus("APPROVED");
+        order.setApprovedAt(LocalDateTime.now());
+        order.setApprovedBy(approvedBy);
+        repository.save(order);
+
+        // ShippingOrderConsumer.mapOrderType() already understands ORDER_TO_SITE
+        // (warehouse) and ORDER_TO_STORE (store) — reusing sellerService's
+        // existing, proven order-notification pipeline rather than building a
+        // parallel one.
+        String sellerFacingType = order.getOrderType() == OrderType.OrderToStock ? "ORDER_TO_SITE" : "ORDER_TO_STORE";
+
+        Map<String, Object> payload = Map.of(
+                "orderId", order.getRequestId(),
+                "orderType", sellerFacingType,
+                "sellerId", order.getSellerId(),
+                "destinationId", order.getRequesterId(),
+                "destinationName", order.getRequesterId(),
+                "status", "PENDING",
+                "items", order.getLines().stream()
+                        .map(l -> Map.of("skuId", (Object) l.getSkuId(), "qty", (Object) l.getQuantity()))
+                        .collect(Collectors.toList())
+        );
+
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            stringKafkaTemplate.send(SHIPPING_ORDERS_TOPIC, json);
+            log.info("Approved {} request {} — published to seller.shipping-orders for sellerId={}",
+                    order.getOrderType(), requestId, order.getSellerId());
+        } catch (Exception e) {
+            log.error("Failed to publish approved seller replenishment order {}: {}", requestId, e.getMessage(), e);
+            throw new RuntimeException("Failed to notify seller for request " + requestId, e);
+        }
+
+        return order;
+    }
+
+    @Transactional
+    public SellerReplenishmentOrder reject(String requestId, String rejectedBy) {
+        SellerReplenishmentOrder order = repository.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Seller replenishment request not found: " + requestId));
+        order.setStatus("REJECTED");
+        order.setApprovedAt(LocalDateTime.now());
+        order.setApprovedBy(rejectedBy);
+        return repository.save(order);
+    }
+}
