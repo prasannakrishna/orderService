@@ -16,10 +16,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Consumes the two directions of "a seller needs to supply stock" requests:
- * OrderToStock (from a warehouse, via wmsService) and OrderToStore (from a
- * store, via storeService). Both funnel into the same persisted record and
- * the same manager-approval gate before the seller is notified — see
+ * Consumes requests asking a seller to fulfil demand, from either a warehouse
+ * (wmsService) or a store (storeService). Either origin can additionally flag
+ * the request as "please produce this" (productionRequest=true), which is
+ * recorded as OrderType.OrderToSeller instead of OrderToStock/OrderToStore.
+ * All variants funnel into the same persisted record and the same
+ * manager-approval gate before the seller is notified — see
  * SellerReplenishmentOrderService.approve().
  */
 @Service
@@ -47,10 +49,17 @@ public class SellerReplenishmentOrderConsumer {
     }
 
     @SuppressWarnings("unchecked")
-    private void handle(String message, OrderType orderType, String requesterType,
+    private void handle(String message, OrderType defaultOrderType, String requesterType,
                          String idKey, String requesterIdKey) {
         try {
             Map<String, Object> payload = objectMapper.readValue(message, Map.class);
+
+            // Either origin can flag a request as "please produce this" instead of
+            // "please ship existing stock" — same approval gate, different terminal
+            // event (see SellerReplenishmentOrderService.approve()).
+            boolean isProductionRequest = Boolean.TRUE.equals(payload.get("productionRequest"))
+                    || "true".equalsIgnoreCase(str(payload.get("productionRequest")));
+            OrderType orderType = isProductionRequest ? OrderType.OrderToSeller : defaultOrderType;
 
             String requestId = str(payload.get(idKey));
             String sellerId = str(payload.get("sellerId"));
@@ -94,7 +103,7 @@ public class SellerReplenishmentOrderConsumer {
                     orderType, requestId, requesterType, requesterId, sellerId);
 
         } catch (Exception e) {
-            log.error("Failed to process {} event: {} — payload={}", orderType, e.getMessage(), message, e);
+            log.error("Failed to process {} event: {} — payload={}", defaultOrderType, e.getMessage(), message, e);
         }
     }
 
