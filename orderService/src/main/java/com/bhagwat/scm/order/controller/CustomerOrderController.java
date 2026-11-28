@@ -20,6 +20,7 @@ public class CustomerOrderController {
 
     private final CustomerOrderHeaderRepository customerOrderHeaderRepository;
     private final MongoTemplate mongoTemplate;
+    private final com.bhagwat.scm.order.service.OrderDeliveredProducer orderDeliveredProducer;
 
     @GetMapping("/customer/{customerId}")
     public ResponseEntity<List<CustomerOrderHeader>> getOrdersByCustomer(@PathVariable String customerId) {
@@ -41,8 +42,22 @@ public class CustomerOrderController {
         log.info("updateStatus called with orderId={}, status={}", orderId, status);
         return (ResponseEntity<CustomerOrderHeader>) customerOrderHeaderRepository.findById(orderId).map(order -> {
             try {
-                order.setOrderStatus(com.bhagwat.scm.order.common.OrderStatus.valueOf(status.toUpperCase()));
-                return ResponseEntity.ok(customerOrderHeaderRepository.save(order));
+                com.bhagwat.scm.order.common.OrderStatus previous = order.getOrderStatus();
+                com.bhagwat.scm.order.common.OrderStatus next =
+                        com.bhagwat.scm.order.common.OrderStatus.valueOf(status.toUpperCase());
+                order.setOrderStatus(next);
+                CustomerOrderHeader saved = customerOrderHeaderRepository.save(order);
+                // Proof of delivery for the community platform: sent once, on the first move to DELIVERED.
+                if (next == com.bhagwat.scm.order.common.OrderStatus.DELIVERED
+                        && previous != com.bhagwat.scm.order.common.OrderStatus.DELIVERED) {
+                    try {
+                        orderDeliveredProducer.publish(saved);
+                    } catch (Exception e) {
+                        // The status change is saved; a lost event only delays the review slot.
+                        log.error("Could not publish order.delivered for order {}: {}", orderId, e.getMessage());
+                    }
+                }
+                return ResponseEntity.ok(saved);
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.<CustomerOrderHeader>badRequest().build();
             }
