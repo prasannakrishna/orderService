@@ -64,20 +64,7 @@ public class SellerReplenishmentOrderService {
      * parallel one.
      */
     private void publishShippingOrder(SellerReplenishmentOrder order) {
-        String sellerFacingType = order.getOrderType() == OrderType.OrderToStock ? "ORDER_TO_SITE" : "ORDER_TO_STORE";
-
-        Map<String, Object> payload = Map.of(
-                "orderId", order.getRequestId(),
-                "orderType", sellerFacingType,
-                "sellerId", order.getSellerId(),
-                "destinationId", order.getRequesterId(),
-                "destinationName", order.getRequesterId(),
-                "status", "PENDING",
-                "items", order.getLines().stream()
-                        .map(l -> Map.of("skuId", (Object) l.getSkuId(), "qty", (Object) l.getQuantity()))
-                        .collect(Collectors.toList())
-        );
-
+        Map<String, Object> payload = shippingOrderPayload(order);
         try {
             String json = objectMapper.writeValueAsString(payload);
             stringKafkaTemplate.send(SHIPPING_ORDERS_TOPIC, json);
@@ -89,6 +76,30 @@ public class SellerReplenishmentOrderService {
         }
     }
 
+    /**
+     * What the seller's shipping-order intake receives. The requester's own pin code goes as {@code deliveryPincode} (the destination of the shipment) and the date it asked for as
+     * {@code deliverByDate}; both only when the request carried them, nothing is filled in.
+     */
+    static Map<String, Object> shippingOrderPayload(SellerReplenishmentOrder order) {
+        String sellerFacingType = order.getOrderType() == OrderType.OrderToStock ? "ORDER_TO_SITE" : "ORDER_TO_STORE";
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("orderId", order.getRequestId());
+        payload.put("orderType", sellerFacingType);
+        payload.put("sellerId", order.getSellerId());
+        payload.put("destinationId", order.getRequesterId());
+        payload.put("destinationName", order.getRequesterId());
+        payload.put("status", "PENDING");
+        if (order.getRequesterPincode() != null && !order.getRequesterPincode().isBlank()) payload.put("deliveryPincode", order.getRequesterPincode());
+        if (order.getRequiredByDate() != null) payload.put("deliverByDate", order.getRequiredByDate().toString());
+        payload.put("items", order.getLines().stream().map(l -> {
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("skuId", l.getSkuId());
+            item.put("qty", l.getQuantity());
+            if (l.getProductName() != null && !l.getProductName().isBlank()) item.put("productName", l.getProductName());
+            return item;
+        }).collect(Collectors.toList()));
+        return payload;
+    }
     /** OrderToSeller: no existing stock to ship — asks the seller to produce it instead. */
     private void publishProductionRequest(SellerReplenishmentOrder order) {
         Map<String, Object> payload = Map.of(

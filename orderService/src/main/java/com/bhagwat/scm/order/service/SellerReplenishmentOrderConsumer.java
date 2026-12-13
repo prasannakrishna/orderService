@@ -80,7 +80,8 @@ public class SellerReplenishmentOrderConsumer {
                     .sellerId(sellerId)
                     .requesterType(requesterType)
                     .requesterId(requesterId)
-                    .requesterPincode(str(payload.get("requesterPincode")))
+                    .requesterPincode(blankToNull(str(payload.get("requesterPincode"))))
+                    .requiredByDate(date(payload.get("requiredByDate")))
                     .build();
 
             Object linesObj = payload.get("lines");
@@ -108,6 +109,11 @@ public class SellerReplenishmentOrderConsumer {
     }
 
     private String str(Object o) { return o != null ? o.toString() : null; }
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+    private static java.time.LocalDate date(Object o) {
+        if (o == null || o.toString().length() < 10) return null;
+        try { return java.time.LocalDate.parse(o.toString().substring(0, 10)); } catch (Exception e) { return null; }
+    }
 
     private BigDecimal toBigDecimal(Object o) {
         if (o == null) return BigDecimal.ZERO;

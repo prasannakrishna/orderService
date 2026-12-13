@@ -29,5 +29,9 @@ public class CommunityOrderLineDocument {
         private String productId;
         private String variantId;
         private int orderQuantity;
+        private String sellerId;
+        private String addressId;
+        private String clusterId;
+        private Long customerLineId;
     }
 }

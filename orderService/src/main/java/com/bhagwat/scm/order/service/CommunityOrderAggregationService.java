@@ -23,7 +23,7 @@ public class CommunityOrderAggregationService {
     @Transactional(readOnly = true)
     public CommunityOrderHeader getAggregatedCommunityOrder(String communityId, CalendarUnit type) {
         log.info("Performing aggregation for communityId={}, type={}", communityId, type);
-        CommunityOrderHeader header = headerRepository.findByCommunityIdAndSubscriptionCartType(communityId, type)
+        CommunityOrderHeader header = headerRepository.findFirstByCommunityIdAndSubscriptionCartTypeOrderByCartCheckoutDateDesc(communityId, type)
                 .orElseThrow(() -> new IllegalArgumentException("Community order not found"));
 
         for (CommunityOrderProductLine productLine : header.getProductLines()) {

@@ -31,6 +31,7 @@ public class CommunityOrderConsumer {
 
     private final MongoTemplate mongoTemplate;
     private final CommunityOrderHeaderRepository communityOrderHeaderRepository;
+    private final CommunityOrderProducer communityOrderProducer;
 
     /**
      * Consumes CommunityOrderCreatedEvent from cartService checkout.
@@ -48,10 +49,21 @@ public class CommunityOrderConsumer {
         log.info("Received community-order-events for communityId={} checkoutDate={}",
                 event.getCommunityId(), event.getCheckoutDate());
 
-        CalendarUnit calendarUnit = parseCalendarUnit(event.getCalendarUnit());
+        CalendarUnit calendarUnit = parseCalendarUnit(
+                event.getCalendarUnit() != null ? event.getCalendarUnit() : event.getSubscriptionCartType());
         LocalDate checkoutDate = event.getCheckoutDate() != null
                 ? LocalDate.parse(event.getCheckoutDate())
                 : LocalDate.now();
+        // Idempotency: outbox relay is at-least-once. A redelivered checkout must not
+        // create a second order (and a second allocation + shipping orders).
+        var existing = communityOrderHeaderRepository
+                .findFirstByCommunityIdAndSubscriptionCartTypeAndCartCheckoutDate(
+                        event.getCommunityId(), calendarUnit, checkoutDate);
+        if (existing.isPresent()) {
+            log.info("Duplicate community-order-events ignored: community={} freq={} checkout={} → order {}",
+                    event.getCommunityId(), calendarUnit, checkoutDate, existing.get().getId());
+            return;
+        }
 
         // Build CommunityOrderHeader — map ALL fields from cartService
         CommunityOrderHeader header = CommunityOrderHeader.builder()
@@ -146,10 +158,11 @@ public class CommunityOrderConsumer {
         log.info("Saved CommunityOrderHeaderDocument to MongoDB for communityId={}", event.getCommunityId());
 
         // If order status is RELEASED, publish to "community-orders" for allocationService
+        // RELEASED at checkout → hand to allocationService (the only allocator).
+        // Shipping orders are created later from allocation.completed (AllocationCompletedConsumer).
         if (saved.getOrderStatus() == OrderStatus.RELEASED) {
-            log.info("Order is RELEASED — triggering allocation via CommunityOrderProducer");
-            // The CommunityOrderService.createOrUpdateOrder() handles this via REST path
-            // For Kafka path, the status should be set to RELEASED by cartService
+            communityOrderProducer.publishCommunityOrder(saved);
+            log.info("Community order {} RELEASED — published to community-orders for allocation", saved.getId());
         }
     }
 

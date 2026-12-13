@@ -1,5 +1,6 @@
 package com.bhagwat.scm.order.event;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -38,12 +39,15 @@ public class CommunityOrderCreatedEvent {
     private String orderType;          // CommunityOrder
 
     // ── Dates ─────────────────────────────────────────────────────────────
+    @JsonAlias("cartCheckoutDate")
     private String checkoutDate;       // cartCheckoutDate as string
     private String shipByDate;         // ship-by date as string
     private String deliveryDate;       // expected delivery as string
 
     // ── Financials ────────────────────────────────────────────────────────
+    @JsonAlias("orderValue")
     private BigDecimal totalAmount;    // orderValue
+    @JsonAlias("orderCurrency")
     private String currency;           // orderCurrency
     private String subscriptionCartType; // CalendarUnit name (alternative to calendarUnit)
 

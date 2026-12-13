@@ -18,6 +18,13 @@ public class CommunityOrderHeaderDocument {
     @Id
     private String id;                // MongoDB ID
     private String communityId;       // e.g. 123
+    /** PostgreSQL CommunityOrderHeader id — the order identity used by allocation and shipping orders. */
+    private String communityOrderHeaderId;
+    /** Subscription frequency (CalendarUnit name) — drives release timing of shipping orders. */
+    private String subscriptionCartType;
+    private String cartCheckoutDate;
+    private String shipByDate;
+    private String deliveryDate;
 
     private List<ProductDemand> productDemand; // Aggregated demand for community
     private List<CommunityOrderLineDocument> communityClusters; // Cluster-level breakdown

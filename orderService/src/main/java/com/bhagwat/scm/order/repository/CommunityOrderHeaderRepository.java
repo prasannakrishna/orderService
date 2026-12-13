@@ -7,6 +7,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 
 public interface CommunityOrderHeaderRepository extends JpaRepository<CommunityOrderHeader, Long> {
-    Optional<CommunityOrderHeader> findByCommunityIdAndSubscriptionCartType(String communityId, CalendarUnit type);
+    /** Latest cycle for a community + frequency. */
+    Optional<CommunityOrderHeader> findFirstByCommunityIdAndSubscriptionCartTypeOrderByCartCheckoutDateDesc(String communityId, CalendarUnit type);
+
+    /** One community order per community + frequency + cart close (checkout) date. */
+    Optional<CommunityOrderHeader> findFirstByCommunityIdAndSubscriptionCartTypeAndCartCheckoutDate(
+            String communityId, CalendarUnit type, java.time.LocalDate cartCheckoutDate);
 }
 

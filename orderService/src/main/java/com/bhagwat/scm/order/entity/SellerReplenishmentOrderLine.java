@@ -14,8 +14,12 @@ public class SellerReplenishmentOrderLine {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** The owning side: left out of JSON, equals/hashCode and toString so that an order and its lines do not point at each other forever. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "request_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private SellerReplenishmentOrder order;
 
     @Column(name = "sku_id", nullable = false, length = 100)

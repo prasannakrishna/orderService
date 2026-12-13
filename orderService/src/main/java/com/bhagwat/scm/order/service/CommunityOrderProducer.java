@@ -20,11 +20,12 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class CommunityOrderProducer {
 
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final com.bhagwat.scm.order.outbox.OrderOutbox outbox;
     public void publishCommunityOrder(CommunityOrderHeader header) {
         log.info("Performing publishCommunityOrder for communityId={}", header.getCommunityId());
         CommunityOrderHeaderDocument doc = mapToDocument(header);
-        kafkaTemplate.send("community-orders", header.getCommunityId(), doc);
+        // Outbox: allocation starts only once the RELEASED order is committed
+        outbox.write("community-orders", header.getCommunityId(), doc);
     }
 
     private CommunityOrderHeaderDocument mapToDocument(CommunityOrderHeader header) {
@@ -39,7 +40,7 @@ public class CommunityOrderProducer {
                     .totalQuantity(0)
                     .build()
             ).setTotalQuantity(
-                    demandMap.get(key).getTotalQuantity() + pl.getOrderQuantity()
+                    demandMap.get(key).getTotalQuantity() + (pl.getOrderQuantity() != null ? pl.getOrderQuantity() : 0)
             );
         });
 
@@ -49,7 +50,7 @@ public class CommunityOrderProducer {
                     // group customer lines by clusterId
                     Map<String, List<CommunityOrderCustomerLine>> byCluster =
                             pl.getCustomerLines().stream()
-                                    .collect(Collectors.groupingBy(CommunityOrderCustomerLine::getClusterId));
+                                    .collect(Collectors.groupingBy(cl -> cl.getClusterId() != null ? cl.getClusterId() : ""));
 
                     return byCluster.entrySet().stream().map(entry -> {
                         String clusterId = entry.getKey();
@@ -57,7 +58,7 @@ public class CommunityOrderProducer {
 
                         // total cluster quantity = sum of all customer orders in this cluster
                         int totalClusterQuantity = customerLines.stream()
-                                .mapToInt(CommunityOrderCustomerLine::getOrderQuantity)
+                                .mapToInt(cl -> cl.getOrderQuantity() != null ? cl.getOrderQuantity() : 0)
                                 .sum();
 
                         return CommunityOrderLineDocument.builder()
@@ -71,7 +72,11 @@ public class CommunityOrderProducer {
                                                 .customerId(cl.getCustomerId())
                                                 .productId(cl.getProductId())
                                                 .variantId(cl.getVariantId())
-                                                .orderQuantity(cl.getOrderQuantity())
+                                                .orderQuantity(cl.getOrderQuantity() != null ? cl.getOrderQuantity() : 0)
+                                                .sellerId(pl.getSellerId())
+                                                .addressId(cl.getAddressId())
+                                                .clusterId(cl.getClusterId())
+                                                .customerLineId(cl.getCustomerLineId())
                                                 .build())
                                         .toList())
                                 .build();
@@ -81,6 +86,11 @@ public class CommunityOrderProducer {
 
         return CommunityOrderHeaderDocument.builder()
                 .communityId(header.getCommunityId())
+                .communityOrderHeaderId(header.getId() != null ? String.valueOf(header.getId()) : null)
+                .subscriptionCartType(header.getSubscriptionCartType() != null ? header.getSubscriptionCartType().name() : null)
+                .cartCheckoutDate(header.getCartCheckoutDate() != null ? header.getCartCheckoutDate().toString() : null)
+                .shipByDate(header.getShipByDate() != null ? header.getShipByDate().toString() : null)
+                .deliveryDate(header.getDeliveryDate() != null ? header.getDeliveryDate().toString() : null)
                 .productDemand(new ArrayList<>(demandMap.values()))
                 .communityClusters(clusters)
                 .build();

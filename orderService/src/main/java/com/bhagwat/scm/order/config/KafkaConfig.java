@@ -161,4 +161,19 @@ public class KafkaConfig {
         factory.setConsumerFactory(stringConsumerFactory);
         return factory;
     }
+
+    /**
+     * Raw-JSON listener for customer-order-events: retries 3 times, then {topic}.DLT; an IllegalArgumentException (poison
+     * message) goes to the DLT at once.
+     */
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> customerOrderStringListenerFactory(
+            ConsumerFactory<String, String> stringConsumerFactory, KafkaTemplate<String, String> stringKafkaTemplate) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory = new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(stringConsumerFactory);
+        DefaultErrorHandler handler = new DefaultErrorHandler(new DeadLetterPublishingRecoverer(stringKafkaTemplate), new FixedBackOff(1000L, 3L));
+        handler.addNotRetryableExceptions(IllegalArgumentException.class);
+        factory.setCommonErrorHandler(handler);
+        return factory;
+    }
 }

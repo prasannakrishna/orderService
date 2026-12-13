@@ -19,8 +19,11 @@ import java.util.List;
 import java.util.Set;
 
 @Entity
+// One order per community + frequency + cycle (cart close date). The old unique key on
+// (community_id, subscription_cart_type) allowed only one cycle ever per frequency.
 @Table(name = "community_order_headers", uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"community_id", "subscription_cart_type"})
+        @UniqueConstraint(name = "uq_community_order_cycle",
+                columnNames = {"community_id", "subscription_cart_type", "cart_checkout_date"})
 })
 @Data
 @AllArgsConstructor

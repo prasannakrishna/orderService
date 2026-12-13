@@ -46,6 +46,9 @@ public class SellerReplenishmentOrder {
     @Column(name = "requester_pincode", length = 10)
     private String requesterPincode;
 
+    /** The day the requester needs the stock by, if it said so; becomes the deliver-by date of the seller's shipping order. */
+    @Column(name = "required_by_date")
+    private java.time.LocalDate requiredByDate;
     /** CREATED -> APPROVED (published to seller) or REJECTED */
     @Column(name = "status", length = 30)
     @Builder.Default
